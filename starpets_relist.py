@@ -811,11 +811,11 @@ def item_label(item):
     parts   = [p for p in [rarity, iname, age] if p]
     return " ".join(parts)
 
-# withdraw listings by id in batches, stops as soon as were paused
-def _delete_listings(s, account_id, name, ids):
+# withdraw listings by id in batches, stops as soon as were paused (ctrl+t pauses first, so it passes while_paused)
+def _delete_listings(s, account_id, name, ids, while_paused=False):
     ids = [str(i) for i in ids]
     for i in range(0, len(ids), API_BATCH):
-        if _paused.is_set():
+        if _paused.is_set() and not while_paused:
             break
         _rate_wait()
         _api_call(lambda chunk=ids[i:i + API_BATCH]: s.delete(
@@ -1334,9 +1334,8 @@ def main():
                             remaining += 1
                         continue
 
-                    # bug: _paused is set here, so _delete_listings removes nothing
                     try:
-                        _delete_listings(s, aid, rname, [i["id"] for i in listed])
+                        _delete_listings(s, aid, rname, [i["id"] for i in listed], while_paused=True)
                     except Exception as e:
                         log(rname, C.RED, f"[Ctrl+T] Remove error: {e}")
                     remaining += 1

@@ -62,14 +62,13 @@ pip install requests
 | Key | Action |
 |---|---|
 | Ctrl+R | Refresh inventory on all accounts, then list |
-| Ctrl+T | Unlist everything, freeze accounts, and pause (see known issues) |
+| Ctrl+T | Unlist all target items, freeze accounts, and pause |
 | Ctrl+G | Freeze all accounts without unlisting, and pause |
 | Ctrl+V | Unfreeze all accounts and resume |
 | Ctrl+C | Quit |
 
 ## Known issues
 
-- **Ctrl+T doesn't remove listings.** The pause it sets also stops the delete step, so accounts that still have listings stay listed, and it gives up after 20 passes.
 - **Ctrl+G skips some accounts.** Accounts with an active sale or that aren't active are skipped rather than frozen. The reason is printed in the log.
 
 ## Keep your credentials private
