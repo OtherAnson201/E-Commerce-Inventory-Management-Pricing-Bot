@@ -1,6 +1,7 @@
-import os, re, sys, time, json, requests, threading, traceback, subprocess
+import os, re, sys, time, json, requests, sqlite3, threading, traceback, subprocess
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 from pathlib import Path
 
 # turn on ansi colors on windows
@@ -83,6 +84,7 @@ API_RETRY_DELAY        = 3
 DIR          = Path(__file__).parent
 ACCS_FILE    = DIR / "starpets_accounts.json"
 COLLECT_FILE = DIR / "collect.txt"
+PRICE_DB     = DIR / "price_history.db"
 API          = "https://market.apineural.com"
 LINKED_URL   = f"{API}/api/lnkd-rbx-accounts?withItemsCount=1"
 
@@ -631,6 +633,20 @@ def check_floor_drop(product_id, floor):
             del hist[:-FLOOR_HISTORY]
     return True, ref
 
+# save prices that went live to the history db (old_price is empty for a new listing), a failed write never stops relisting
+def log_prices(name, items):
+    try:
+        with closing(sqlite3.connect(PRICE_DB, timeout=10)) as db, db:
+            db.execute("""CREATE TABLE IF NOT EXISTS price_history (
+                at_utc TEXT DEFAULT CURRENT_TIMESTAMP, account TEXT, item_id TEXT, product_id TEXT,
+                item TEXT, old_price REAL, new_price REAL)""")
+            db.executemany("INSERT INTO price_history (account, item_id, product_id, item, old_price, new_price) "
+                           "VALUES (?, ?, ?, ?, ?, ?)",
+                           [(name, str(i["id"]), str(i["productId"]), i["label"], i.get("from"), i["price"])
+                            for i in items])
+    except sqlite3.Error as e:
+        log_throttled(name, C.ORANGE, f"Price history not saved: {e}")
+
 # refetch and confirm a price update actually stuck
 def _verify_prices_applied(s, account_id, chunk, name):
     listed = get_listed_targets(s, account_id, name)
@@ -663,6 +679,7 @@ def update_prices(s, updates, name, account_id):
         else:
             log(name, C.RED, f"ERROR updating prices: gave up after 3 attempts ({_why(r)})")
             return False
+        log_prices(name, chunk)
     return True
 
 # the raw freeze/unfreeze call, waits out rate limits
@@ -737,6 +754,7 @@ def list_from_inventory(s, items, account_id, name):
         if r is None:
             return 0
         if r.status_code in (200, 304):
+            log_prices(name, items)
             return len(items)
         sc = _json(r).get("statusCode", "")
         if sc == "LINKED_RBX_ACCOUNT_IS_NOT_ACTIVE":
@@ -781,7 +799,8 @@ def tick_prices(s, account_id, name):
         elif not accepted:
             skipped_drop[pid] = (item_label(item), ref, price)
         elif round(current, 2) != price:
-            to_update.append({"id": item["id"], "price": price, "from": current})
+            to_update.append({"id": item["id"], "price": price, "from": current,
+                              "productId": pid, "label": item_label(item)})
 
     for label, ref, newfloor in skipped_drop.values():
         log_throttled(name, C.YELLOW,
@@ -881,7 +900,8 @@ def reconcile_listings(s, account_id, name, listed, inventory):
                 price = round(max(ref, MIN_LIST_PRICE), 2)
             guard_checked[pid] = price
         to_add.append({"id": i["id"], "price": guard_checked[pid],
-                       "name": i.get("name", ""), "pumping": i.get("pumping", "normal")})
+                       "name": i.get("name", ""), "pumping": i.get("pumping", "normal"),
+                       "productId": pid, "label": item_label(i)})
         variant_counts[pid] += 1
 
     if not to_add:
@@ -891,7 +911,7 @@ def reconcile_listings(s, account_id, name, listed, inventory):
     for i in range(0, len(to_add), API_BATCH):
         if _paused.is_set():
             break
-        chunk = [{"id": it["id"], "price": it["price"]} for it in to_add[i:i + API_BATCH]]
+        chunk = to_add[i:i + API_BATCH]
         count = list_from_inventory(s, chunk, account_id, name)
         total_listed += count
         if count < len(chunk):

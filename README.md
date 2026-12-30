@@ -14,6 +14,7 @@ A demo run with two logins covering five linked accounts: repricing to the floor
 - **Price crash protection:** compares each floor against the median of its last 10 readings.
   - A floor under 60% of that median is treated as manipulation and ignored.
   - Any other drop bigger than $0.10 or 3%, whichever is larger, is only followed after holding for 3 checks.
+- **Price history:** saves every price it sets to a local SQLite file.
 - **Inventory:** lists target items automatically, up to 5 pet names per account and 50 listings per variant, with neon and mega neon going first.
 - **Multiple accounts:** runs one worker per StarPets login, covering every account linked to it.
 - **Account recovery:** relinks dead cookies and re-syncs stale or frozen accounts on its own.
@@ -66,6 +67,15 @@ pip install requests
 | Ctrl+G | Freeze all accounts without unlisting, and pause |
 | Ctrl+V | Unfreeze all accounts and resume |
 | Ctrl+C | Quit |
+
+## Price history
+
+Each price StarPets accepts is saved to `price_history.db`, next to the scripts. Times are in UTC, and `old_price` is empty for a new listing.
+
+```sql
+SELECT at_utc, account, item, old_price, new_price
+FROM price_history WHERE item LIKE '%Bison%' ORDER BY at_utc DESC;
+```
 
 ## Known issues
 
